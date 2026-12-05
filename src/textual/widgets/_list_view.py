@@ -288,7 +288,8 @@ class ListView(VerticalScroll, can_focus=True, can_focus_children=False):
            Remove ListItem from ListView by index
 
         Args:
-            index: index of ListItem to remove from ListView
+            index: Index of the ListItem to remove, counted over the ListView's
+                own children (nested ListItems are not included).
 
         Returns:
             An awaitable that yields control to the event loop until
@@ -298,7 +299,7 @@ class ListView(VerticalScroll, can_focus=True, can_focus_children=False):
             raise IndexError("pop from empty list")
 
         index = index if index is not None else -1
-        item_to_remove = self.query("ListItem")[index]
+        item_to_remove = self._nodes[index]
         normalized_index = index if index >= 0 else index + len(self)
 
         async def do_pop() -> None:
@@ -327,7 +328,7 @@ class ListView(VerticalScroll, can_focus=True, can_focus_children=False):
         Returns:
             An awaitable object that waits for the direct children to be removed.
         """
-        items = self.query("ListItem")
+        items = self._nodes
         items_to_remove = [items[index] for index in indices]
         normalized_indices = set(
             index if index >= 0 else index + len(self) for index in indices

@@ -111,6 +111,99 @@ async def test_listview_remove_items_updates_index_and_highlighting(
         assert app.highlighted == expected_highlighted
 
 
+class NestedListViewApp(App[None]):
+    """A ListView containing a nested ListView inside its first item."""
+
+    def compose(self) -> ComposeResult:
+        yield ListView(
+            ListItem(ListView(ListItem(Label("inner"), id="inner-item")), id="first"),
+            ListItem(Label("second"), id="second"),
+            ListItem(Label("third"), id="third"),
+            id="outer",
+        )
+
+
+class NestedListViewLastItemApp(App[None]):
+    """A ListView containing a nested ListView inside its last item."""
+
+    def compose(self) -> ComposeResult:
+        yield ListView(
+            ListItem(Label("first"), id="first"),
+            ListItem(Label("second"), id="second"),
+            ListItem(ListView(ListItem(Label("inner"), id="inner-item")), id="third"),
+            id="outer",
+        )
+
+
+def _direct_child_ids(list_view: ListView) -> list[str | None]:
+    """The ids of the ListView's direct children, ignoring nested items."""
+    return [child.id for child in list_view.children]
+
+
+async def test_listview_pop_nested_list_removes_own_child() -> None:
+    """Regression test for https://github.com/Textualize/textual/issues/6804
+
+    `pop` must resolve its index against the ListView's own children, not
+    against every ListItem in the subtree.
+    """
+    app = NestedListViewApp()
+    async with app.run_test() as pilot:
+        outer = app.query_one("#outer", ListView)
+        assert _direct_child_ids(outer) == ["first", "second", "third"]
+
+        await outer.pop(1)
+        await pilot.pause()
+
+        assert _direct_child_ids(outer) == ["first", "third"]
+        # The item in the nested list must be untouched.
+        assert app.query_one("#inner-item", ListItem).id == "inner-item"
+
+
+async def test_listview_pop_last_nested_list_removes_own_child() -> None:
+    """Regression test for https://github.com/Textualize/textual/issues/6804
+
+    `pop()` with no index must remove the ListView's own last child, even
+    when that child contains a nested ListView.
+    """
+    app = NestedListViewLastItemApp()
+    async with app.run_test() as pilot:
+        outer = app.query_one("#outer", ListView)
+        assert _direct_child_ids(outer) == ["first", "second", "third"]
+
+        await outer.pop()
+        await pilot.pause()
+
+        assert _direct_child_ids(outer) == ["first", "second"]
+        # The nested list went away with its parent item.
+        assert len(app.query("#inner-item")) == 0
+
+
+async def test_listview_pop_out_of_range_raises_index_error() -> None:
+    """Regression test for https://github.com/Textualize/textual/issues/6804"""
+    app = NestedListViewApp()
+    async with app.run_test() as pilot:
+        outer = app.query_one("#outer", ListView)
+
+        with pytest.raises(IndexError):
+            outer.pop(3)
+        with pytest.raises(IndexError):
+            outer.pop(-4)
+        assert _direct_child_ids(outer) == ["first", "second", "third"]
+
+
+async def test_listview_remove_items_nested_list_removes_own_children() -> None:
+    """Regression test for https://github.com/Textualize/textual/issues/6804"""
+    app = NestedListViewApp()
+    async with app.run_test() as pilot:
+        outer = app.query_one("#outer", ListView)
+
+        await outer.remove_items([1])
+        await pilot.pause()
+
+        assert _direct_child_ids(outer) == ["first", "third"]
+        assert app.query_one("#inner-item", ListItem).id == "inner-item"
+
+
 if __name__ == "__main__":
     app = ListViewApp()
     app.run()
